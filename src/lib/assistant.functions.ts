@@ -1,5 +1,5 @@
 
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, type Content } from "@google/genai";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
@@ -10,6 +10,7 @@ import {
 import { guidedAssistant } from "./assistant";
 import { getScheme, searchSchemes, schemes } from "./schemes";
 import { verifiedOfficialUrl } from "./scheme-trust";
+import { matchFarmerSchemes } from "./scheme-matching";
 
 const category = z.enum([
   "students",
@@ -37,15 +38,37 @@ const requestSchema = z.object({
     .optional(),
 });
 
+// Structured farmer profile extracted by Gemini.
+const farmerProfileSchema = z.object({
+  district: z.string(),
+  landOwnership: z.enum([
+    "owned",
+    "tenant",
+    "sharecropper",
+    "other",
+    "unknown",
+  ]),
+  crops: z.array(z.string()),
+  supportNeed: z.enum([
+    "crop_loan",
+    "crop_insurance",
+    "income_support",
+    "other",
+  ]),
+  area: z.string(),
+  season: z.string(),
+});
+
 const replySchema = z.object({
   text: z.string().min(1),
   schemeIds: z.array(z.string()),
+  farmerProfile: farmerProfileSchema.optional(),
 });
 
 let aiClient: GoogleGenAI | undefined;
 
 function getAI(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env["GEMINI_API_KEY"];
 
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY is not configured");
@@ -120,27 +143,7 @@ export const askAssistant = createServerFn({ method: "POST" })
 
       const latestUserMessage =
         userMessages[userMessages.length - 1]?.text ?? "";
-
-      if (!data.schemeId) {
-        const questionStep = Math.max(0, userMessages.length - 1);
-
-        const guidedReply = guidedAssistant.reply({
-          category: data.category,
-          lang: data.lang,
-          step: questionStep,
-          userText: latestUserMessage,
-        });
-
-        if (!guidedReply.showResults) {
-          return {
-            ok: true as const,
-            text: guidedReply.text,
-            schemeIds: [],
-          };
-        }
-      }
-
-      const ai = getAI();
+          const ai = getAI();
 
       const recentUserQuery = userMessages
         .slice(-6)
@@ -162,17 +165,57 @@ export const askAssistant = createServerFn({ method: "POST" })
               .filter((scheme) => scheme.category === data.category)
               .map((scheme) => scheme.id);
 
-      const instructions = assistantInstructions(
+      const isFarmerDiscovery =
+        data.category === "farmers" && !data.schemeId;
+
+      const baseInstructions = assistantInstructions(
         data.category,
         data.lang,
         data.schemeId,
         recentUserQuery,
       );
 
-      const contents = data.messages.map((message) => ({
-        role: message.role === "assistant"
-          ? "model" as const
-          : "user" as const,
+      const farmerInstructions = `
+FARMER PROFILE EXTRACTION:
+
+Understand the complete conversation history.
+
+Extract these fields from the user's answers:
+
+1. district
+2. landOwnership
+3. crops
+4. supportNeed
+5. area
+6. season
+
+landOwnership must be exactly one of:
+owned, tenant, sharecropper, other, unknown.
+
+supportNeed must be exactly one of:
+crop_loan, crop_insurance, income_support, other.
+
+Understand Tamil, Tanglish and English answers.
+
+Do not guess missing information.
+
+For missing district, area or season, return an empty string.
+For missing crops, return an empty array.
+For missing land ownership, return unknown.
+For unclear support needs, return other.
+
+Do not assume eligibility based on occupation or keywords.
+
+Return the farmerProfile in the JSON response.
+`;
+
+      const instructions = isFarmerDiscovery
+        ? `${baseInstructions}\n${farmerInstructions}`
+        : baseInstructions;
+
+      // Explicit Gemini Content type supports both text and image parts.
+      const contents: Content[] = data.messages.map((message) => ({
+        role: message.role === "assistant" ? "model" : "user",
         parts: [{ text: message.text }],
       }));
 
@@ -185,7 +228,7 @@ export const askAssistant = createServerFn({ method: "POST" })
         const base64 = data.image.slice(commaIndex + 1);
 
         contents.push({
-          role: "user" as const,
+          role: "user",
           parts: [
             {
               text: "Explain the attached redacted application screenshot in the selected scheme context. Do not assume information that is not visible.",
@@ -199,6 +242,62 @@ export const askAssistant = createServerFn({ method: "POST" })
           ],
         });
       }
+
+      const farmerProfileJsonSchema = {
+        type: "OBJECT",
+        properties: {
+          district: {
+            type: "STRING",
+          },
+          landOwnership: {
+            type: "STRING",
+            enum: [
+              "owned",
+              "tenant",
+              "sharecropper",
+              "other",
+              "unknown",
+            ],
+          },
+          crops: {
+            type: "ARRAY",
+            items: {
+              type: "STRING",
+            },
+          },
+          supportNeed: {
+            type: "STRING",
+            enum: [
+              "crop_loan",
+              "crop_insurance",
+              "income_support",
+              "other",
+            ],
+          },
+          area: {
+            type: "STRING",
+          },
+          season: {
+            type: "STRING",
+          },
+        },
+        required: [
+          "district",
+          "landOwnership",
+          "crops",
+          "supportNeed",
+          "area",
+          "season",
+        ],
+        propertyOrdering: [
+          "district",
+          "landOwnership",
+          "crops",
+          "supportNeed",
+          "area",
+          "season",
+        ],
+      };
 
       const response = await withRetry(() =>
         ai.models.generateContent({
@@ -219,9 +318,18 @@ export const askAssistant = createServerFn({ method: "POST" })
                     type: "STRING",
                   },
                 },
+                ...(isFarmerDiscovery
+                  ? {
+                      farmerProfile: farmerProfileJsonSchema,
+                    }
+                  : {}),
               },
-              required: ["text", "schemeIds"],
-              propertyOrdering: ["text", "schemeIds"],
+              required: isFarmerDiscovery
+                ? ["text", "schemeIds", "farmerProfile"]
+                : ["text", "schemeIds"],
+              propertyOrdering: isFarmerDiscovery
+                ? ["text", "schemeIds", "farmerProfile"]
+                : ["text", "schemeIds"],
             },
           },
         }),
@@ -238,14 +346,29 @@ export const askAssistant = createServerFn({ method: "POST" })
         JSON.parse(response.text),
       );
 
+      // Deterministic farmer scheme matching.
+      const farmerMatches =
+        isFarmerDiscovery && reply.farmerProfile
+          ? matchFarmerSchemes(reply.farmerProfile)
+              .filter(
+                (match) => match.status !== "not_matched",
+              )
+              .map((match) => match.scheme.id)
+          : null;
+
+      const selectedSchemeIds =
+        farmerMatches !== null
+          ? farmerMatches
+          : reply.schemeIds.filter((id) =>
+              candidateIds.includes(id),
+            );
+
       return {
         ok: true as const,
         text: reply.text,
         schemeIds: allowedSchemeIds(
           data.category,
-          reply.schemeIds.filter((id) =>
-            candidateIds.includes(id),
-          ),
+          selectedSchemeIds,
           data.schemeId,
         ),
       };
@@ -267,9 +390,7 @@ export const askAssistant = createServerFn({ method: "POST" })
     }
   });
 
-
-// Text-to-speech
-export const synthesizeSpeech = createServerFn({ method: "POST" })
+  export const synthesizeSpeech = createServerFn({ method: "POST" })
   .inputValidator((input) =>
     z.object({
       text: z.string().min(1).max(2000),
@@ -296,6 +417,7 @@ export const synthesizeSpeech = createServerFn({ method: "POST" })
           config: {
             responseModalities: ["AUDIO"],
             speechConfig: {
+              languageCode: data.lang === "ta" ? "ta-IN" : "en-IN",
               voiceConfig: {
                 prebuiltVoiceConfig: {
                   voiceName: "Kore",
@@ -312,21 +434,22 @@ export const synthesizeSpeech = createServerFn({ method: "POST" })
         );
 
       if (!audioPart?.inlineData?.data) {
+        console.error("Gemini returned no speech audio");
+        
         return {
           ok: false as const,
           error: "incomplete",
         };
       }
 
-      const mimeType =
-        audioPart.inlineData.mimeType || "audio/wav";
-
+      const mimeType = audioPart.inlineData.mimeType || "audio/wav";
+      console.log("Gemini TTS audio format:", mimeType);
       return {
         ok: true as const,
         audio: `data:${mimeType};base64,${audioPart.inlineData.data}`,
       };
     } catch (error) {
-      console.error("Speech synthesis failed:", error);
+      console.error("Gemini TTS failed:", error);
 
       return {
         ok: false as const,
@@ -334,10 +457,8 @@ export const synthesizeSpeech = createServerFn({ method: "POST" })
       };
     }
   });
-
-
-// Speech-to-text
-export const transcribeSpeech = createServerFn({ method: "POST" })
+  
+  export const transcribeSpeech = createServerFn({ method: "POST" })
   .inputValidator((input) =>
     z.object({
       audio: z.string().min(1).max(10_000_000),
@@ -349,47 +470,72 @@ export const transcribeSpeech = createServerFn({ method: "POST" })
     try {
       const ai = getAI();
 
-      const response = await withRetry(() =>
-        ai.models.generateContent({
-          model: "gemini-3.5-transcribe",
-          contents: [
-            {
-              role: "user",
-              parts: [
+      // Remove browser codec information from the MIME type.
+      const mimeType = (data.mimeType.split(";")[0] ?? data.mimeType)
+        .trim()
+        .toLowerCase();
+
+      const prompt =
+        data.lang === "ta"
+          ? "Transcribe all the spoken words accurately. The speaker may use Tamil, Tanglish, or a mixture of Tamil and English. Preserve the original language and words. Do not translate, summarize, or answer the speaker. Return only the transcript."
+          : "Transcribe all the spoken words accurately in Indian English. The speaker may mix English with Tamil words. Preserve the original language and words. Do not translate, summarize, or answer the speaker. Return only the transcript.";
+
+      const models = [
+        "gemini-3.5-transcribe",
+        "gemini-3.5-flash-lite",
+      ];
+
+      for (const model of models) {
+        try {
+          console.log("Trying speech transcription model:", model);
+          console.log("Recorded audio MIME type:", mimeType);
+          console.log("Recorded audio base64 length:", data.audio.length);
+
+          const response = await withRetry(() =>
+            ai.models.generateContent({
+              model,
+              contents: [
                 {
-                  text: `Transcribe this audio accurately. The speaker may use ${
-                    data.lang === "ta"
-                      ? "Tamil, Tanglish or mixed Tamil-English"
-                      : "English or mixed Tamil-English"
-                  }. Return only the spoken words.`,
-                },
-                {
-                  inlineData: {
-                    mimeType: data.mimeType,
-                    data: data.audio,
-                  },
+                  role: "user",
+                  parts: [
+                    {
+                      text: prompt,
+                    },
+                    {
+                      inlineData: {
+                        mimeType,
+                        data: data.audio,
+                      },
+                    },
+                  ],
                 },
               ],
-            },
-          ],
-        }),
-      );
+            }),
+          );
 
-      const transcript = response.text?.trim();
+          const transcript = response.text?.trim();
 
-      if (!transcript) {
-        return {
-          ok: false as const,
-          error: "incomplete",
-        };
+          if (transcript) {
+            console.log("Speech transcription successful:", model);
+
+            return {
+              ok: true as const,
+              text: transcript,
+            };
+          }
+
+          console.warn("Transcription returned empty text:", model);
+        } catch (error) {
+          console.error(`Transcription failed with ${model}:`, error);
+        }
       }
 
       return {
-        ok: true as const,
-        text: transcript,
+        ok: false as const,
+        error: "unavailable",
       };
     } catch (error) {
-      console.error("Speech transcription failed:", error);
+      console.error("Speech transcription setup failed:", error);
 
       return {
         ok: false as const,
@@ -414,8 +560,7 @@ export const checkOfficialLink = createServerFn({ method: "POST" })
         error: "not_found",
       };
     }
-
-    const url = verifiedOfficialUrl(scheme);
+    const url = verifiedOfficialUrl(scheme.url, scheme.verification);
 
     if (!url) {
       return {

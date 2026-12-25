@@ -43,7 +43,11 @@ function Home() {
             const Icon = categoryIcon[c];
             const [title, desc] = categoryText[c][lang];
             return (
-              <Link key={c} to="/chat/$category" params={{ category: c }}
+              <Link
+  key={c}
+  to="/chat/$category"
+  params={{ category: c }}
+  search={{ scheme: undefined, c: undefined }}
                 className={`group flex flex-col rounded-3xl p-4 shadow-soft transition hover:-translate-y-1 sm:p-6 ${i % 2 ? "bg-lavender-surface" : "bg-pink-surface"}`}>
                 <span className="grid size-12 place-items-center rounded-2xl bg-gradient-primary text-primary-foreground sm:size-16"><Icon className="size-6 sm:size-8" /></span>
                 <h3 className="mt-4 text-base font-semibold leading-snug sm:text-lg">{title}</h3>

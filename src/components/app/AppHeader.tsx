@@ -82,12 +82,24 @@ export function AppHeader({ showSearch = true }: { showSearch?: boolean }) {
               {CATEGORY_IDS.map((c) => {
                 const Icon = categoryIcon[c];
                 return (
-                  <button key={c} onClick={() => { setOpen(false); void navigate({ to: "/chat/$category", params: { category: c } }); }} className="flex items-center gap-2 rounded-xl px-2 py-2 text-left text-sm hover:bg-accent">
-                    <Icon className="size-4 shrink-0 text-primary" /><span className="min-w-0 truncate">{categoryTitle(c, lang)}</span>
+                  <button
+                    key={c}
+                    onClick={() => {
+                      navigate({
+                        to: "/chat/$category",
+                        params: { category: c },
+                        search: { scheme: undefined, c: undefined },
+                      });
+                      setOpen(false);
+                    }}
+                    className="flex items-center gap-2 rounded-xl p-2 text-left hover:bg-card"
+                  >
+                    <Icon className="size-4 shrink-0 text-primary" />
+                    <span className="min-w-0 truncate">{categoryTitle(c, lang)}</span>
                   </button>
                 );
               })}
-            </div>
+            </div>const Icon = categoryIcon[c.category];
           </div>
           <div className="flex-1 overflow-auto p-4">
             {conversations.length === 0 ? (
@@ -99,7 +111,8 @@ export function AppHeader({ showSearch = true }: { showSearch?: boolean }) {
                   const first = c.messages.find((m) => m.role === "user")?.text;
                   return (
                     <li key={c.id}>
-                      <Link to="/chat/$category" params={{ category: c.category }} search={{ c: c.id }} onClick={() => setOpen(false)} className="flex gap-3 rounded-2xl bg-card p-3 shadow-soft hover:bg-accent">
+                      <Link
+                        to="/chat/$category" params={{ category: c.category }} search={{ scheme: undefined, c: c.id }}onClick={() => setOpen(false)}className="flex gap-3 rounded-2xl bg-card p-3 shadow-soft hover:bg-accent">
                         <Icon className="mt-0.5 size-4 shrink-0 text-primary" />
                         <span className="min-w-0">
                           <span className="block truncate text-sm font-medium">{first ?? categoryTitle(c.category, lang)}</span>

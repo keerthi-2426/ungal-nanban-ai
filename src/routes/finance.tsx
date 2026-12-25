@@ -56,7 +56,15 @@ function Finance() {
             </article>
           ))}
         </div>
-        <Link to="/chat/$category" params={{ category: "investment" }} className="mt-8 flex h-12 items-center justify-center gap-2 rounded-full bg-gradient-primary font-semibold text-primary-foreground shadow-soft"><MessageCircle className="size-5" />{t("askAssistant")}</Link>
+        <Link
+  to="/chat/$category"
+  params={{ category: "investment" }}
+  search={{ scheme: undefined, c: undefined }}
+  className="mt-8 flex h-12 items-center justify-center gap-2 rounded-full bg-gradient-primary font-semibold text-primary-foreground shadow-soft"
+>
+  <MessageCircle className="size-5" />
+  {t("askAssistant")}
+</Link>
       </main>
     </div>
   );

@@ -70,7 +70,15 @@ function Detail() {
           <button onClick={() => toggleSaved(s.id)} className="inline-flex items-center gap-2 rounded-full bg-gradient-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-soft">
             {saved ? <BookmarkCheck className="size-4" /> : <Bookmark className="size-4" />}{saved ? t("savedOpportunity") : t("saveOpportunity")}
           </button>
-          <Link to="/chat/$category" params={{ category: s.category }} search={{ scheme: s.id }} className="inline-flex items-center gap-2 rounded-full bg-card px-5 py-2.5 text-sm font-medium shadow-soft"><MessageCircle className="size-4" />{t("askAssistant")}</Link>
+          <Link
+  to="/chat/$category"
+  params={{ category: s.category }}
+  search={{ scheme: s.id, c: undefined }}
+  className="inline-flex items-center gap-2 rounded-full bg-card px-5 py-2.5 text-sm font-medium shadow-soft"
+>
+  <MessageCircle className="size-4" />
+  {t("askAssistant")}
+</Link>
         </div>
         <div className="flex flex-wrap items-center gap-2" role="status">
           <Button variant="secondary" onClick={() => voice.speak(`${s.name[lang]}. ${s.overview[lang]} ${s.steps[lang].join(". ")}`)}>{t("replay")}</Button>

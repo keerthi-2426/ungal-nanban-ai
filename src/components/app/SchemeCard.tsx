@@ -42,7 +42,10 @@ export function SchemeCard({ scheme, index }: { scheme: Scheme; index: number })
       <div className="mt-4 flex flex-wrap gap-2">
         <Link to="/scheme/$id" params={{ id: scheme.id }} className="rounded-full bg-gradient-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-soft">{t("viewDetails")}</Link>
         {officialUrl ? <a href={officialUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-full bg-card px-5 py-2.5 text-sm font-medium">{t("officialSite")}<ExternalLink className="size-4" /></a> : <p className="text-sm text-muted-foreground">{lang === "ta" ? "அதிகாரப்பூர்வ இணையதள இணைப்பை உறுதி செய்ய முடியவில்லை" : "Official website link could not be verified"}</p>}
-        <Link to="/chat/$category" params={{ category: scheme.category }} search={{ scheme: scheme.id }} className="rounded-full bg-card px-5 py-2.5 text-sm font-medium">{t("askAssistant")}</Link>
+        <Link to="/chat/$category"params={{ category: scheme.category }}search={{ scheme: scheme.id, c: undefined }}className="rounded-full bg-card px-5 py-2.5 text-sm font-medium"
+>
+{t("askAssistant")}
+</Link>
       </div>
     </article>
   );

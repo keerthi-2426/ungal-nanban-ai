@@ -1,4 +1,4 @@
-
+import { guidedAssistant } from "@/lib/assistant";
 import { useEffect, useRef, useState } from "react";
 import {
   createFileRoute,
@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 
 import { askAssistant } from "@/lib/assistant.functions";
-import { guidedAssistant } from "@/lib/assistant";
+
 import { isCategory, type Lang } from "@/lib/i18n";
 import { schemes } from "@/lib/schemes";
 import {
@@ -46,8 +46,14 @@ const categoryNames: Record<string, string> = {
 
 export const Route = createFileRoute("/chat/$category")({
   validateSearch: (search: Record<string, unknown>) => ({
-    scheme: typeof search.scheme === "string" ? search.scheme : undefined,
-    c: typeof search.c === "string" ? search.c : undefined,
+    scheme:
+      typeof search["scheme"] === "string"
+        ? search["scheme"]
+        : undefined,
+    c:
+      typeof search["c"] === "string"
+        ? search["c"]
+        : undefined,
   }),
   component: ChatPage,
 });
@@ -264,14 +270,8 @@ function ChatPage() {
     } catch (error) {
       console.error("Assistant request failed:", error);
 
-      const fallback = guidedAssistant.reply({
-        category,
-        lang,
-        step: updated.filter(
-          (message) => message.role === "user"
-        ).length,
-        userText: question,
-      }).text;
+      const fallback =
+  "I'm sorry, I couldn't connect to the AI service. Please try sending your message again.";
 
       const assistantMessage: Message = {
         id: uid(),
